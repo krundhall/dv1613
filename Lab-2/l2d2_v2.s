@@ -186,17 +186,21 @@ poll_loop:
     BX lr
 
 counter_up:
+    push {LR}
     LDR r0, =counter
     LDR r1, [r0]
     ADD r1, r1, #1
     STR r1, [r0]
-    BX lr
+	BL draw
+    POP {PC}
 counter_down:
+    push {LR}
     LDR r0, =counter
     LDR r1, [r0]
     SUB r1, r1, #1
     STR r1, [r0]
-    BX lr
+	BL draw
+    POP {PC}
    
 SERVICE_IRQ:
 	PUSH {R0-R7, LR}
@@ -225,9 +229,9 @@ BUTTON_INTERRUPT_HANDLER:
     LDR r1,[r0,#0xC]
     STR r1,[r0,#0xC]
 
-    CMP r1,#0b0010
+    CMP r1,#0x1
     BLEQ counter_up
-    CMP r1,#0b0001
+    CMP r1,#0x2
     BLEQ counter_down
     
     POP {PC}
