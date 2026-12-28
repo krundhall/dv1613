@@ -1,10 +1,10 @@
 # [X] inImage
 # [X] getInt
-# [] getText
+# [?] getText
 # [X] getChar
 # [X] getInPos
 # [X] setInPos
-# [X]outImage
+# [X] outImage
 # [] putInt
 # [X] putText
 # [] putChar
@@ -225,6 +225,7 @@ getChar:
 #   rsi = n = %r12
 #   rcx = in_ptr, indexing
 #   rax = return amount of characters written
+#   r13 = temporary holder of knowledge
 # ==================================================
 .global getText
 getText:
@@ -233,12 +234,36 @@ getText:
     pushq %r13
 
     movq %rdi, %rbx
-    movq %rsi, r12
-    mov $0, %rax
-    mov in_ptr, %rcx
-    cmp $0, in_buf(%rcx)
-    jne XXX
+    movq %rsi, %r12
+    movq in_ptr, %rcx
+    cmpb $0, in_buf(%rcx)
+    jne .GTprepare
     call inImage
+
+.GTprepare:
+    movq in_ptr, %rcx
+    xorq %rax, %rax # count = 0
+
+.GTcontinue:
+    cmpq %r12, %rax
+    je .GTdone
+    movzbl in_buf(%rcx), %r13
+    cmpb $0, %r13b
+    je .GTdone
+    movb %r13b, (%rbx,%rax) # their_buf[rcx] = %r13
+    inc %rcx
+    inc %rax
+    jmp .GTcontinue
+
+.GTdone:
+    movb $0, (%rbx,%rax) # terminate the string
+    movq %rcx, in_ptr
+
+    popq %r13
+    popq %r12
+    popq %rbx
+    ret
+
 # ==================================================
 #   putChar
 # ==================================================
