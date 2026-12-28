@@ -1,15 +1,15 @@
 # [X] inImage
-# [] getInt
+# [X] getInt
 # [] getText
-# [] getChar
-# [] getInPos
-# [] setInPos
+# [X] getChar
+# [X] getInPos
+# [X] setInPos
 # [X]outImage
 # [] putInt
 # [X] putText
 # [] putChar
-# [] getOutPos
-# [] setOutPos
+# [X] getOutPos
+# [X] setOutPos
 
 .equ BUFSIZE, 256 # total buff in and out in bytes
 .equ MAXPOS, BUFSIZE-1 # highest valid buffer index
@@ -28,6 +28,10 @@ out_ptr: .space 8
 .global inImage
 # ==================================================
 #   inImage: Reads a line from stdin into buffer
+#   rdi = address buffer
+#   rsi = size of buffer
+#   rdx = where in stdin to read
+#   rcx = 0
 # ==================================================
 inImage:
     mov $in_buf, %rdi       # param 1 (address to buffer)
@@ -42,6 +46,8 @@ inImage:
 .global outImage
 # ==================================================
 #   outImage:
+#   rdi = out buffer address
+#   rcx = 0
 # ==================================================
 outImage:
     mov $out_buf, %rdi
@@ -51,29 +57,33 @@ outImage:
     movq $0, out_ptr # reset ptr
     movb $0, out_buf
     ret
+
 .global putText
 # ==================================================
-#   putText: %rdi = string
+#   putText:
+#   rdi = input string
+#   rbx = local copy of input string
+#   rcx = loading of 'out_ptr' used for indexing
 # ==================================================
 putText:
     pushq %rbx
     movq %rdi, %rbx
-.loop:
+.PTloop:
     cmp $0, (%rbx)
-    je .loopDone
+    je .PTloopDone
     cmp $MAXPOS, out_ptr
-    jne .continue
+    jne .PTcontinue
     call outImage
 
-.continue:
+.PTcontinue:
     mov out_ptr, %rcx
     mov (%rbx), %al # %al = *s (take one byte)
     mov %al, out_buf(%rcx) # out_buf[rcx] = al (put that shit in the outbuf on index al)
     inc out_ptr
     inc %rbx
-    jmp .loop
+    jmp .PTloop
 
-.loopDone:
+.PTloopDone:
     mov out_ptr, %rcx
     mov $0, out_buf(%rcx)
     pop %rbx
@@ -81,13 +91,13 @@ putText:
 
 .global getInt
 # ==================================================
-#   getInt: %rdi = string
-#   rax = return
+#   getInt:
 #   rdi = input string
+#   rbx = local copy of input string
+#   rax = return
 #   rsi = byte array index
-#   edx = temporary holder of knowledge
 #   ecx = flag if negative number, 0 = positive, 1 = negative
-#   "  548 X"
+#   edx = temporary holder of knowledge
 # ==================================================
 getInt:
     pushq %rbx
@@ -95,36 +105,147 @@ getInt:
     mov $0, %rax
     mov $0, %rsi
     mov $0, %ecx
-.skip:
+.GIskip:
     movzbl (%rbx,%rsi), %edx
     cmp $' ', %edx
-    jne .sign
+    jne .GIsign
     inc %rsi
-    jmp .skip
+    jmp .GIskip
 
-.sign:
+.GIsign:
     cmp $'-', %edx
-    jne .loop
+    jne .GIloop
     inc %ecx
     inc %rsi
 
-.loop:
+.GIloop:
     movzbl (%rbx,%rsi), %edx
     inc %rsi
     cmp $48, %edx
-    jl done
+    jl .GIloopDone
     cmp $57, %edx
-    jg done
+    jg .GIloopDone
 
     sub $'0', %edx
     imul $10, %rax
     add %edx, %rax
 
-    jmp .loop
+    jmp .GIloopDone
 
-.loopDone:
+.GIloopDone:
     cmp $0, %ecx
-    je return
+    je .GIreturn
     neg %rax
-.return:
+.GIreturn:
     ret
+
+.global setOutPos
+# ==================================================
+#   setOutPos
+#   rdi = input
+#   rax = local copy of input
+# ==================================================
+setOutPos:
+    mov %rdi, %rax
+    cmpq $0, %rax
+    jge .SOhigh
+    xorq %rax, %rax
+    jmp .SOstore
+.SOhigh:
+    cmpq $MAXPOS, %rax
+    jle .SOstore
+    movq $MAXPOS, %rax
+
+.SOstore:
+    movq %rax, out_ptr
+    ret
+
+.global getOutPos
+# ==================================================
+#   getOutPos
+#   rax = out buffer position
+# ==================================================
+getOutPos:
+    movq out_ptr, %rax
+    ret
+
+.global setInPos
+# ==================================================
+#   setInPos
+#   rdi = input
+#   rax = local copy of input
+# ==================================================
+setOutPos:
+    mov %rdi, %rax
+    cmpq $0, %rax
+    jge .SIhigh
+    xorq %rax, %rax
+    jmp .SIstore
+.SIhigh:
+    cmpq $MAXPOS, %rax
+    jle .SIstore
+    movq $MAXPOS, %rax
+
+.SIstore:
+    movq %rax, in_ptr
+    ret
+
+.global getInPos
+# ==================================================
+#   getInPos
+#   rax = in buffer position
+# ==================================================
+getOutPos:
+    movq in_ptr, %rax
+    ret
+
+# ==================================================
+#   getChar
+#   rax = read character
+#   rsi = input buffer pointer
+# ==================================================
+.global getChar
+getChar:
+    push %r10 # align
+    mov in_ptr, %rsi
+    cmp $0, in_buf(%rsi)
+    jne .GCcontinue
+    call inImage
+
+.GCcontinue:
+    mov in_ptr, %rsi
+    mov in_buf(%rsi), %rax
+    inc in_ptr
+    pop %r10
+    ret
+
+# ==================================================
+#   getText
+#   rdi = callers buffer = %rbx
+#   rsi = n = %r12
+#   rcx = in_ptr, indexing
+#   rax = return amount of characters written
+# ==================================================
+.global getText
+getText:
+    pushq %rbx
+    pushq %r12
+    pushq %r13
+
+    movq %rdi, %rbx
+    movq %rsi, r12
+    mov $0, %rax
+    mov in_ptr, %rcx
+    cmp $0, in_buf(%rcx)
+    jne XXX
+    call inImage
+# ==================================================
+#   putChar
+# ==================================================
+.global putChar
+putChar:
+# ==================================================
+#   putInt
+# ==================================================
+.global putInt
+putInt:
