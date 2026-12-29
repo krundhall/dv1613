@@ -1,15 +1,17 @@
 # [X] inImage
 # [X] getInt
-# [?] getText
+# [?] getText /// ? = size alloc
 # [X] getChar
 # [X] getInPos
 # [X] setInPos
 # [X] outImage
-# [] putInt
+# [X] putInt
 # [X] putText
-# [] putChar
+# [X] putChar
 # [X] getOutPos
 # [X] setOutPos
+
+# TODO KOLLA PÅ SUFFIXER NÅGOT ÄR GIGA COOKED RN
 
 .equ BUFSIZE, 256 # total buff in and out in bytes
 .equ MAXPOS, BUFSIZE-1 # highest valid buffer index
@@ -69,9 +71,9 @@ putText:
     pushq %rbx
     movq %rdi, %rbx
 .PTloop:
-    cmp $0, (%rbx)
+    cmpb $0, (%rbx)
     je .PTloopDone
-    cmp $MAXPOS, out_ptr
+    cmpq $MAXPOS, out_ptr
     jne .PTcontinue
     call outImage
 
@@ -79,64 +81,65 @@ putText:
     mov out_ptr, %rcx
     mov (%rbx), %al # %al = *s (take one byte)
     mov %al, out_buf(%rcx) # out_buf[rcx] = al (put that shit in the outbuf on index al)
-    inc out_ptr
+    incq out_ptr
     inc %rbx
     jmp .PTloop
 
 .PTloopDone:
     mov out_ptr, %rcx
-    mov $0, out_buf(%rcx)
+    movb $0, out_buf(%rcx)
     pop %rbx
     ret
 
 .global getInt
 # ==================================================
 #   getInt:
-#   rdi = input string
+#   rdi = -
 #   rbx = local copy of input string
 #   rax = return
 #   rsi = byte array index
 #   ecx = flag if negative number, 0 = positive, 1 = negative
-#   edx = temporary holder of knowledge
+#   rdx = temporary holder of knowledge
 # ==================================================
 getInt:
     pushq %rbx
-    movq %rdi, %rbx
     mov $0, %rax
-    mov $0, %rsi
     mov $0, %ecx
+    mov in_ptr, %rsi
+    mov $0, %rdx
 .GIskip:
-    movzbl (%rbx,%rsi), %edx
-    cmp $' ', %edx
+    movzb in_buf(%rsi), %rdx
+    cmp $' ', %rdx
     jne .GIsign
     inc %rsi
     jmp .GIskip
 
 .GIsign:
-    cmp $'-', %edx
+    cmp $'-', %rdx
     jne .GIloop
     inc %ecx
     inc %rsi
-
 .GIloop:
-    movzbl (%rbx,%rsi), %edx
-    inc %rsi
-    cmp $48, %edx
+    movzb in_buf(%rsi), %rdx
+    cmp $48, %rdx
     jl .GIloopDone
-    cmp $57, %edx
+    cmp $57, %rdx
     jg .GIloopDone
+    inc %rsi
 
-    sub $'0', %edx
+    sub $'0', %rdx
     imul $10, %rax
-    add %edx, %rax
+    add %rdx, %rax
 
-    jmp .GIloopDone
+    jmp .GIloop
 
 .GIloopDone:
     cmp $0, %ecx
     je .GIreturn
     neg %rax
 .GIreturn:
+    popq %rbx
+    movq %rsi, in_ptr
     ret
 
 .global setOutPos
@@ -175,7 +178,7 @@ getOutPos:
 #   rdi = input
 #   rax = local copy of input
 # ==================================================
-setOutPos:
+setInPos:
     mov %rdi, %rax
     cmpq $0, %rax
     jge .SIhigh
@@ -195,7 +198,7 @@ setOutPos:
 #   getInPos
 #   rax = in buffer position
 # ==================================================
-getOutPos:
+getInPos:
     movq in_ptr, %rax
     ret
 
@@ -208,14 +211,14 @@ getOutPos:
 getChar:
     push %r10 # align
     mov in_ptr, %rsi
-    cmp $0, in_buf(%rsi)
+    cmpb $0, in_buf(%rsi)
     jne .GCcontinue
     call inImage
 
 .GCcontinue:
     mov in_ptr, %rsi
     mov in_buf(%rsi), %rax
-    inc in_ptr
+    incq in_ptr
     pop %r10
     ret
 
@@ -247,7 +250,7 @@ getText:
 .GTcontinue:
     cmpq %r12, %rax
     je .GTdone
-    movzbl in_buf(%rcx), %r13
+    movzb in_buf(%rcx), %r13
     cmpb $0, %r13b
     je .GTdone
     movb %r13b, (%rbx,%rax) # their_buf[rcx] = %r13
@@ -266,11 +269,79 @@ getText:
 
 # ==================================================
 #   putChar
+#   rdi = %dil (8 bit of rdi) = input char
+#   rsi = %sil (8 bit of rsi)
+#   rbx = local copy of char
+
+
+# rsi	esi	si	sil	Arg 2; string source
+# rdi	edi	di	dil	Arg 1; string destination
+
 # ==================================================
 .global putChar
 putChar:
+    pushq %rbx
+    movq %rdi, %rbx
+    movq out_ptr, %rcx
+
+    cmpq $MAXPOS, %rcx
+    jb .PCcontinue
+    call outImage
+
+.PCcontinue:
+    movq out_ptr, %rcx
+    movb %bl, out_buf(%rcx) # out_buf[rcx] = al
+    incq %rcx
+    movq %rcx, out_ptr
+
+.PCdone:
+    popq %rbx
+    movb $0, out_buf(%rcx) # null terminate
+    incq %rcx
+    ret
+
+
 # ==================================================
 #   putInt
+#   rdi = int to be put in out buf! : ^)
+#   r10 = negative flag
 # ==================================================
 .global putInt
 putInt:
+    pushq %rbp
+    movq %rsp,%rbp
+    subq $40, %rsp # 32byte digit buffer + 8 alignment
+
+    movq %rdi, %rax # rax = number
+    leaq 31(%rsp), %rsi # rsi = end of buffer
+    movb $0,(%rsi) # null terminate End of Buffer
+    xorq %r8, %r8 # sign flag = 0
+
+    testq %rax, %rax # rax negative ?
+    jns .PIpos # is it signed ?
+    movq $1, %r8 # set sign flag to 1
+    negq %rax
+
+.PIpos:
+    movq $10, %r9 # divisior gonna need it later
+
+.PIloop:
+    xorq %rdx, %rdx # clear rdx
+    divq %r9
+    addb $'0', %dl # digit ascii
+    decq %rsi # move back
+    movb %dl, (%rsi)
+    testq %rax,%rax # = 0?
+    jnz .PIloop # not zero ? -> next digit
+
+    testq %r8, %r8 # ZF = 1 om R8 == R8
+    jz .PIdone
+    decq %rsi # make room för -
+    movb $'-', (%rsi) # store '-'
+
+.PIdone:
+    movq %rsi, %rdi # rdi = string start
+    call putText # append to out buffer
+    addq $40, %rsp # restor rsp
+    popq %rbp
+    ret
